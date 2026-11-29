@@ -14,8 +14,12 @@ Sections:
     6. File Extension Sets: Immutable extension groups for MarkItDown and zip checks.
 """
 from __future__ import annotations
+import asyncio
+import re
 
 from src.core.config import settings
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 
 # ##############################################################################
@@ -26,6 +30,28 @@ _DENSE_MODEL_NAME: str = getattr(settings, "GEMINI_EMBEDDING_MODEL", "gemini-emb
 _DENSE_EMBEDDING_DIM: int = int(getattr(settings, "GEMINI_EMBEDDING_DIM", 768))
 _SPARSE_MODEL_NAME: str = "Qdrant/bm25"
 
+
+# ##############################################################################
+# Redis operational constants
+# ##############################################################################
+
+ALLOWED_REDIS_SCHEMES: tuple[str, ...] = ("redis://", "rediss://", "unix://")
+
+TPM_WINDOW_MS: int = 60_000
+TPM_KEY_TTL_MS: int = 90_000
+
+MAX_STORED_MSG_CHARS: int = 2_000
+MAX_KEY_SEGMENT_LEN: int = 128
+
+HISTORY_KEY_PREFIX: str = "chat:hist"
+TPM_KEY: str = "llm:tpm:token_bucket"
+
+TRANSIENT_REDIS_ERRORS = (
+    RedisConnectionError,
+    RedisTimeoutError,
+    asyncio.TimeoutError,
+    OSError,
+)
 
 # ##############################################################################
 # Qdrant client & hybrid search operational constants

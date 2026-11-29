@@ -57,7 +57,15 @@ class Settings(BaseSettings):
     INGEST_LOCK_REDIS_URL: str = "redis://localhost:6379/2"
     PURGE_LOCK_KEY: str = "ingest:lock:purge_stale_local_uploads"
 
-
+    # redis cache, TPM, and message history
+    CHAT_STATE_REDIS_URL: str = "redis://localhost:6379/3"
+    REDIS_HISTORY_LIMIT: int = 4
+    REDIS_HISTORY_TTL_SECONDS: int = 86_400
+    REDIS_SOCKET_TIMEOUT_SECONDS: float = 0.9
+    REDIS_SOCKET_CONNECT_TIMEOUT_SECONDS: float = 1.2
+    REDIS_MAX_POOL_CONNECTIONS: int = 50
+    REDIS_FAIL_OPEN_COOLDOWN_SECONDS: float = 5.0
+    LLM_MAX_TPM: int = 2_100_000
 
     # timeouts 
     # ingestion timeouts 
