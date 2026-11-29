@@ -51,6 +51,20 @@ class Settings(BaseSettings):
     # used in upload_service.py
     READ_CHUNK_BYTES: ClassVar[int]= 1024 * 1024
 
+    # LLM Settings
+    LLM_API_KEY: SecretStr
+    LLM_BASE_URL: str = "https://openrouter.ai/api/v1"
+    LLM_MODEL_NAME: str = "qwen3.8-flash"
+    LLM_MAX_TOKENS: int = 1000
+    LLM_TEMPERATURE: float = 0.2
+    LLM_TIMEOUT_SECONDS: float = 20.0
+    LLM_MAX_RETRIES: int = 2
+    LLM_THINKING_LEVEL: str = "low"
+    LLM_MAX_CONCURRENT_REQUESTS: int = 25
+    LLM_TPM_WAIT_MAX_SECONDS: float = 15.0
+    LLM_TPM_POLL_INTERVAL_SECONDS: float = 0.5
+
+
     # celery & redis
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/1"

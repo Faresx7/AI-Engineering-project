@@ -63,6 +63,19 @@ _RETRY_MAX_DELAY_SECONDS: float = 30.0
 _DEFAULT_SEARCH_LIMIT: int = 5
 _MAX_SEARCH_LIMIT: int = 10
 
+
+# ##############################################################################
+# LLM Settings 
+# ##############################################################################
+
+VALID_CHAT_ROLES: frozenset[str] = frozenset({"system", "user", "assistant"})
+ARABIC_CHARS_PER_TOKEN_ESTIMATE: float = 2.2
+MESSAGE_TOKEN_OVERHEAD: int = 4
+REQUEST_TOKEN_OVERHEAD: int = 16
+LLM_RETRY_BASE_DELAY_SECONDS: float = 0.6
+LLM_RETRY_MAX_DELAY_SECONDS: float = 4.0
+
+
 # ##############################################################################
 # Parsing & chunking safety limits
 # ##############################################################################
