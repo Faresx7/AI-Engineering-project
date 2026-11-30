@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     LLM_TPM_WAIT_MAX_SECONDS: float = 15.0
     LLM_TPM_POLL_INTERVAL_SECONDS: float = 0.5
 
+    # RAG Chain Settings
+    RAG_HANDOVER_TRIGGERS: tuple[str, ...] = ("handover",)
+    RAG_SHORT_QUERY_MAX_WORDS: int = 3
+    RAG_MAX_QUERY_CHARS: int = 2000
+
 
     # celery & redis
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
