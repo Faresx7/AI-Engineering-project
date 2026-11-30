@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     LLM_TEMPERATURE: float = 0.2
     LLM_TIMEOUT_SECONDS: float = 20.0
     LLM_MAX_RETRIES: int = 2
-    LLM_THINKING_LEVEL: str = "low"
+    LLM_REASONING_TOKENS: int = 50
     LLM_MAX_CONCURRENT_REQUESTS: int = 25
     LLM_TPM_WAIT_MAX_SECONDS: float = 15.0
     LLM_TPM_POLL_INTERVAL_SECONDS: float = 0.5

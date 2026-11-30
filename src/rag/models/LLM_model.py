@@ -190,7 +190,7 @@ class LLMService:
                  default_temperature: float = settings.LLM_TEMPERATURE,
                  timeout_seconds: float = settings.LLM_TIMEOUT_SECONDS,
                  max_retries: int = settings.LLM_MAX_RETRIES,
-                 thinking_level: str = settings.LLM_THINKING_LEVEL,
+                 reasoning_tokens: int = settings.LLM_REASONING_TOKENS,
                  max_concurrent_requests: int = settings.LLM_MAX_CONCURRENT_REQUESTS,
                  tpm_wait_max_seconds: float = settings.LLM_TPM_WAIT_MAX_SECONDS,
                  tpm_poll_interval_seconds: float = settings.LLM_TPM_POLL_INTERVAL_SECONDS,
@@ -233,7 +233,7 @@ class LLMService:
         self._timeout_seconds = timeout_seconds
         self._max_retries = max_retries
         
-        self._thinking_level = str(thinking_level)
+        self._reasoning_tokens = str(reasoning_tokens)
         
         self._max_concurrent_requests = max_concurrent_requests
         self._tpm_wait_max_seconds = tpm_wait_max_seconds
@@ -450,7 +450,7 @@ class LLMService:
                                                                         max_tokens=effective_max_tokens,
                                                                         temperature=float(effective_temperature),
                                                                         stream=False,
-                                                                        extra_body={"reasoning": {"effort": self._thinking_level}},
+                                                                        extra_body={"reasoning": {"effort": self._reasoning_tokens}},
                                                                        )
                     elapsed_ms = (time.perf_counter() - started_at) * 1000.0
 
