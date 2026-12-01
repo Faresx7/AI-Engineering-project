@@ -8,18 +8,18 @@ Purpose and Overview:
     skipping retrieval completely on non-text or symbol-only inputs, running
     independent Redis and Qdrant I/O concurrently on standard text queries,
     enriching short follow-up queries with prior user context, and cleanly
-    handling model-initiated human handover escalation.
+    handling model-initiated human handover escalation and order recording.
 
     Upstream identifier validation, database persistence, and channel message
     delivery are handled by the caller (``ChatOrchestrator``).
 
 Key Components:
-    - ``RAGChainError``: Domain exception raised on unrecoverable retrieval or
+- ``RAGChainError``: Domain exception raised on unrecoverable retrieval or
       generation failures.
-    - ``RAGResponse``: Immutable result payload carrying the final customer
-      answer, retrieved chunks, routing flags, LLM usage metrics, and total
-      end-to-end latency.
-    - ``RAGChain``: Main async orchestrator exposing ``generate_reply``.
+- ``RAGResponse``: Immutable result payload carrying the final customer
+      answer, retrieved chunks, routing flags, extracted order data, LLM usage
+      metrics, and total end-to-end latency.
+- ``RAGChain``: Main async orchestrator exposing ``generate_reply``.
 
 Raises:
     RAGChainError: Raised when ``message_type`` is ``"text"`` with an empty
@@ -28,6 +28,7 @@ Raises:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
@@ -38,6 +39,7 @@ from src.core.config import settings
 from src.rag.constants import (
     RAG_BASE_SYSTEM_INSTRUCTIONS,
     RAG_DEFAULT_HANDOVER_REPLY,
+    RAG_DEFAULT_ORDER_REPLY,
     RAG_DEFAULT_PERSONA_PROMPT,
     RAG_EMPTY_CONTEXT_NOTE,
     RAG_MEDIA_PLACEHOLDER_PREFIX,
@@ -68,6 +70,13 @@ _EDGE_PUNCT_RE: re.Pattern[str] = re.compile(r"^[\W_]+|[\W_]+$", re.UNICODE)
 _HANDOVER_MARKER_RE: re.Pattern[str] = re.compile(r"\[\[\s*HANDOVER\s*\]\]",
                                                   re.IGNORECASE,
                                                  )
+# extract and clean confirmed order payload
+_ORDER_BLOCK_RE: re.Pattern[str] = re.compile(r"\[\[\s*ORDER\s*\]\](.*?)\[\[\s*/\s*ORDER\s*\]\]",
+                                              re.IGNORECASE | re.DOTALL,
+                                             )
+_MARKDOWN_FENCE_RE: re.Pattern[str] = re.compile(r"^```(?:json)?\s*|\s*```$",
+                                                 re.IGNORECASE,
+                                                )
 
 
 # #############################################################################
@@ -89,6 +98,7 @@ class RAGResponse:
     needs_handover: bool
     llm_response: Optional[LLMResponse]
     total_latency_ms: float
+    order_data: Optional[dict[str, Any]] = None
 
 
 # #############################################################################
@@ -193,6 +203,58 @@ def _add_context_to_short_query(cleaned_query: str,
         return f"{previous_content} {cleaned_query}"
 
     return cleaned_query
+
+
+def _parse_order_signal(raw_answer: str) -> tuple[str, Optional[dict[str, Any]]]:
+    """Extract and strip a confirmed ``[[ORDER]]...[[/ORDER]]`` JSON payload.
+
+    Args:
+        raw_answer (str): Raw completion text returned by ``LLMService``.
+
+    Returns:
+        tuple[str, Optional[dict[str, Any]]]: Tuple of
+            ``(cleaned_answer, order_data)`` where any order block is removed
+            from the customer-facing reply and valid JSON objects are parsed
+            into a dictionary.
+    """
+    match = _ORDER_BLOCK_RE.search(raw_answer)
+
+    if match is None:
+        return (raw_answer.strip(), None)
+
+    raw_json = _MARKDOWN_FENCE_RE.sub("", match.group(1).strip()).strip()
+    stripped = _ORDER_BLOCK_RE.sub("", raw_answer).strip()
+    
+    parsed_order: Optional[dict[str, Any]] = None
+
+    try:
+        candidate = json.loads(raw_json)
+
+        if isinstance(candidate, dict) and candidate:
+            parsed_order = candidate
+        
+        elif isinstance(candidate, dict):
+            logger.warning("RAG_CHAIN_ORDER_EMPTY_DICT | raw=%r", raw_json[:200])
+        
+        else:
+            logger.warning("RAG_CHAIN_ORDER_NOT_DICT | raw=%r", raw_json[:200])
+
+    except Exception as exc:
+        logger.warning(
+            "RAG_CHAIN_ORDER_JSON_INVALID | err_type=%s err=%r raw=%r",
+            type(exc).__name__, str(exc), raw_json[:200],
+        )
+
+    if not stripped:
+        if parsed_order is not None:
+            return (RAG_DEFAULT_ORDER_REPLY, parsed_order)
+        
+        logger.error(
+            "RAG_CHAIN_ORDER_PARSE_FAILED_EMPTY_REPLY | raw=%r action=returning_raw_answer",
+            raw_json[:200],)
+        return (raw_answer.strip(), None)
+
+    return (stripped, parsed_order)
 
 
 def _parse_handover_signal(raw_answer: str) -> tuple[str, bool]:
@@ -405,7 +467,8 @@ class RAGChain:
 
         Returns:
             RAGResponse: Generated reply, retrieved chunks, routing flags,
-                LLM usage metrics, and total elapsed latency.
+                extracted order data if confirmed, LLM usage metrics, and total
+                elapsed latency.
 
         Raises:
             RAGChainError: If a text message is empty or if retrieval or LLM
@@ -417,10 +480,10 @@ class RAGChain:
         normalized_type = (message_type or "text").strip().lower()
         is_text_message: bool = normalized_type == "text"
         
-        clean_query = query.strip()
+        cleaned_query = query.strip()
 
-        if len(clean_query) > settings.RAG_MAX_QUERY_CHARS:
-            cleaned_query = clean_query[:settings.RAG_MAX_QUERY_CHARS]
+        if len(cleaned_query) > settings.RAG_MAX_QUERY_CHARS:
+            cleaned_query = cleaned_query[:settings.RAG_MAX_QUERY_CHARS]
 
         if is_text_message and not cleaned_query:
             raise RAGChainError("Text message query must not be empty.")
@@ -445,6 +508,7 @@ class RAGChain:
                                needs_handover=True,
                                llm_response=None,
                                total_latency_ms=elapsed_ms,
+                               order_data=None,
                               )
 
         should_retrieve = is_text_message and bool(_HAS_ALNUM_RE.search(cleaned_query))
@@ -539,7 +603,8 @@ class RAGChain:
 
             raise RAGChainError(f"LLM response generation failed: {exc}") from exc
 
-        clean_answer, needs_handover = _parse_handover_signal(llm_response.content)
+        without_order_answer, order_data = _parse_order_signal(llm_response.content)
+        clean_answer, needs_handover = _parse_handover_signal(without_order_answer)
 
         if needs_handover:
             await self._clear_chat_history(tenant_id=tenant_id,
@@ -557,12 +622,13 @@ class RAGChain:
 
         elapsed_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
 
-        logger.info("RAG_CHAIN_OK | tenant=%s channel=%s retrieval=%s chunks=%d handover=%s latency_ms=%.1f",
+        logger.info("RAG_CHAIN_OK | tenant=%s channel=%s retrieval=%s chunks=%d handover=%s order=%s latency_ms=%.1f",
                     tenant_id,
                     channel,
                     should_retrieve,
                     len(chunks),
                     needs_handover,
+                    order_data is not None,
                     elapsed_ms,
                    )
 
@@ -571,4 +637,5 @@ class RAGChain:
                            retrieval_used=should_retrieve,
                            needs_handover=needs_handover,
                            llm_response=llm_response,
-                           total_latency_ms=elapsed_ms,)
+                           total_latency_ms=elapsed_ms,
+                           order_data=order_data,)
