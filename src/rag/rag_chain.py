@@ -375,33 +375,33 @@ class RAGChain:
         return _normalize_trigger_text(cleaned_query) in self._handover_triggers
 
     async def _clear_chat_history(self,
-                                  tenant_id: str,
+                                  user_id: str,
                                   channel: str,
                                   customer_id: str,) -> None:
         """Clear session chat history on handover without failing the response.
 
         Args:
-            tenant_id (str): Pre-validated business tenant identifier.
+            user_id (str): Pre-validated business tenant identifier.
             channel (str): Pre-validated messaging channel identifier.
             customer_id (str): Pre-validated end-user identifier.
         """
 
         try:
-            await self._chat_state_service.clear_chat_history(tenant_id=tenant_id,
+            await self._chat_state_service.clear_chat_history(user_id=user_id,
                                                               channel=channel,
                                                               customer_id=customer_id,
                                                              )
 
         except Exception as exc:
             logger.warning("RAG_CHAIN_CLEAR_HISTORY_FAILED | tenant=%s channel=%s err_type=%s err=%r",
-                           tenant_id,
+                           user_id,
                            channel,
                            type(exc).__name__,
                            str(exc),
                           )
 
     async def _append_to_message_history(self,
-                                tenant_id: str,
+                                user_id: str,
                                 channel: str,
                                 customer_id: str,
                                 user_content: str,
@@ -414,7 +414,7 @@ class RAGChain:
         exception so the customer still receives their reply.
         
         Args:
-            tenant_id (str): Pre-validated business tenant identifier.
+            user_id (str): Pre-validated business tenant identifier.
             channel (str): Pre-validated messaging channel identifier.
             customer_id (str): Pre-validated end-user identifier.
             user_content (str): Customer message text or media placeholder.
@@ -422,7 +422,7 @@ class RAGChain:
         """
 
         try:
-            await self._chat_state_service.append_messages(tenant_id=tenant_id,
+            await self._chat_state_service.append_messages(user_id=user_id,
                                                            channel=channel,
                                                            customer_id=customer_id,
                                                            messages=(
@@ -433,7 +433,7 @@ class RAGChain:
 
         except Exception as exc:
             logger.warning("RAG_CHAIN_APPEND_HISTORY_FAILED | tenant=%s channel=%s err_type=%s err=%r",
-                           tenant_id,
+                           user_id,
                            channel,
                            type(exc).__name__,
                            str(exc),
@@ -441,7 +441,7 @@ class RAGChain:
 
 
     async def generate_reply(self,
-                             tenant_id: str,
+                             user_id: str,
                              channel: str,
                              customer_id: str,
                              query: str,
@@ -453,7 +453,7 @@ class RAGChain:
         """Execute end-to-end RAG orchestration for a single customer message.
 
         Args:
-            tenant_id (str): Pre-validated business tenant identifier.
+            user_id (str): Pre-validated business tenant identifier.
             channel (str): Pre-validated channel name (e.g., ``"whatsapp"``).
             customer_id (str): Pre-validated customer platform identifier.
             query (str): Customer text message or media
@@ -489,7 +489,7 @@ class RAGChain:
             raise RAGChainError("Text message query must not be empty.")
 
         if is_text_message and self._is_direct_handover(cleaned_query):
-            await self._clear_chat_history(tenant_id=tenant_id,
+            await self._clear_chat_history(user_id=user_id,
                                            channel=channel,
                                            customer_id=customer_id,
                                           )
@@ -497,7 +497,7 @@ class RAGChain:
             elapsed_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
 
             logger.info("RAG_CHAIN_DIRECT_HANDOVER | tenant=%s channel=%s latency_ms=%.1f",
-                        tenant_id,
+                        user_id,
                         channel,
                         elapsed_ms,
                        )
@@ -523,19 +523,19 @@ class RAGChain:
         try:
 
             if should_retrieve and not is_short_query:
-                history, chunks = await asyncio.gather(self._chat_state_service.get_chat_history(tenant_id=tenant_id,
+                history, chunks = await asyncio.gather(self._chat_state_service.get_chat_history(user_id=user_id,
                                                                                                  channel=channel,
                                                                                                  customer_id=customer_id,
                                                                                                 ),
                                                        self._retrieval_pipeline.retrieve(query=cleaned_query,
-                                                                                         user_id=tenant_id,
+                                                                                         user_id=user_id,
                                                                                          top_k=top_k,
                                                                                          doc_id=doc_id,
                                                                                         ),
                                                       )
 
             elif should_retrieve:
-                history = await self._chat_state_service.get_chat_history(tenant_id=tenant_id,
+                history = await self._chat_state_service.get_chat_history(user_id=user_id,
                                                                           channel=channel,
                                                                           customer_id=customer_id,
                                                                          )
@@ -545,20 +545,20 @@ class RAGChain:
                                                     )
                 
                 chunks = await self._retrieval_pipeline.retrieve(query=enriched_query,
-                                                                 user_id=tenant_id,
+                                                                 user_id=user_id,
                                                                  top_k=top_k,
                                                                  doc_id=doc_id,
                                                                 )
 
             else:
-                history = await self._chat_state_service.get_chat_history(tenant_id=tenant_id,
+                history = await self._chat_state_service.get_chat_history(user_id=user_id,
                                                                           channel=channel,
                                                                           customer_id=customer_id,
                                                                          )
 
         except RetrievalError as exc:
             logger.error("RAG_CHAIN_RETRIEVAL_FAILED | tenant=%s channel=%s err=%r",
-                         tenant_id,
+                         user_id,
                          channel,
                          str(exc),
                         )
@@ -596,7 +596,7 @@ class RAGChain:
 
         except LLMServiceError as exc:
             logger.error("RAG_CHAIN_GENERATION_FAILED | tenant=%s channel=%s err=%r",
-                         tenant_id,
+                         user_id,
                          channel,
                          str(exc),
                         )
@@ -607,13 +607,13 @@ class RAGChain:
         clean_answer, needs_handover = _parse_handover_signal(without_order_answer)
 
         if needs_handover:
-            await self._clear_chat_history(tenant_id=tenant_id,
+            await self._clear_chat_history(user_id=user_id,
                                            channel=channel,
                                            customer_id=customer_id,
                                           )
 
         else:
-            await self._append_to_message_history(tenant_id=tenant_id,
+            await self._append_to_message_history(user_id=user_id,
                                          channel=channel,
                                          customer_id=customer_id,
                                          user_content=user_turn_text,
@@ -623,7 +623,7 @@ class RAGChain:
         elapsed_ms = round((time.perf_counter() - started_at) * 1000.0, 2)
 
         logger.info("RAG_CHAIN_OK | tenant=%s channel=%s retrieval=%s chunks=%d handover=%s order=%s latency_ms=%.1f",
-                    tenant_id,
+                    user_id,
                     channel,
                     should_retrieve,
                     len(chunks),

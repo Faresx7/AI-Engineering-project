@@ -5,7 +5,7 @@ Purpose and Overview:
     state management on logical database 3 (``CHAT_STATE_REDIS_URL``) for two
     runtime workloads:
     1. Maintaining a bounded list of the latest conversation turns per
-       collision-safe ``(tenant_id, channel, customer_id)`` session with
+       collision-safe ``(user_id, channel, customer_id)`` session with
        automatic TTL expiration.
     2. Enforcing a global Tokens-Per-Minute (TPM) budget across the entire API
        via an atomic Redis Token Bucket Lua script with pre-request token
@@ -157,7 +157,7 @@ def _sanitize_key_segment(value: str, field_name: str) -> str:
     """Percent-encode an identifier segment so Redis keys never collide.
 
     Args:
-        value (str): Raw identifier segment such as ``tenant_id``, ``channel``,
+        value (str): Raw identifier segment such as ``user_id``, ``channel``,
             or ``customer_id``.
         field_name (str): Parameter name included in validation errors.
 
@@ -184,14 +184,14 @@ def _sanitize_key_segment(value: str, field_name: str) -> str:
     return encoded
 
 
-def _build_history_key(tenant_id: str,
+def _build_history_key(user_id: str,
                        channel: str,
                        customer_id: str,
                       ) -> str:
     """Build a collision-free Redis list key for a customer conversation.
 
     Args:
-        tenant_id (str): Business or tenant identifier.
+        user_id (str): Business or tenant identifier.
         channel (str): Messaging platform name (e.g., ``whatsapp``).
         customer_id (str): End-user platform identifier or phone number.
 
@@ -202,7 +202,7 @@ def _build_history_key(tenant_id: str,
         ValueError: If any identifier segment is empty or whitespace-only.
     """
 
-    safe_tenant = _sanitize_key_segment(tenant_id, "tenant_id")
+    safe_tenant = _sanitize_key_segment(user_id, "user_id")
     safe_channel = _sanitize_key_segment(channel.lower() if channel else "", "channel")
     safe_customer = _sanitize_key_segment(customer_id, "customer_id")
 
@@ -505,14 +505,14 @@ class ChatStateService:
             )
 
     async def get_chat_history(self,
-                               tenant_id: str,
+                               user_id: str,
                                channel: str,
                                customer_id: str,
                               ) -> list[dict[str, str]]:
         """Retrieve the latest stored conversation turns for a customer session.
 
         Args:
-            tenant_id (str): Business or tenant identifier.
+            user_id (str): Business or tenant identifier.
             channel (str): Messaging platform name (e.g., ``whatsapp``).
             customer_id (str): End-user platform identifier.
 
@@ -526,7 +526,7 @@ class ChatStateService:
         """
 
         key = _build_history_key(
-            tenant_id=tenant_id,
+            user_id=user_id,
             channel=channel,
             customer_id=customer_id,
         )
@@ -574,7 +574,7 @@ class ChatStateService:
         return history
 
     async def append_messages(self,
-                              tenant_id: str,
+                              user_id: str,
                               channel: str,
                               customer_id: str,
                               messages: Sequence[dict[str, Any]],
@@ -582,7 +582,7 @@ class ChatStateService:
         """Append new turns, trim to the configured limit, and refresh key TTL.
 
         Args:
-            tenant_id (str): Business or tenant identifier.
+            user_id (str): Business or tenant identifier.
             channel (str): Messaging platform name.
             customer_id (str): End-user platform identifier.
             messages (Sequence[dict[str, Any]]): Ordered conversation turns
@@ -593,7 +593,7 @@ class ChatStateService:
         """
 
         key = _build_history_key(
-            tenant_id=tenant_id,
+            user_id=user_id,
             channel=channel,
             customer_id=customer_id,
         )
@@ -645,14 +645,14 @@ class ChatStateService:
             )
 
     async def clear_chat_history(self,
-                                 tenant_id: str,
+                                 user_id: str,
                                  channel: str,
                                  customer_id: str,
                                 ) -> None:
         """Delete all stored conversation history for a customer session.
 
         Args:
-            tenant_id (str): Business or tenant identifier.
+            user_id (str): Business or tenant identifier.
             channel (str): Messaging platform name.
             customer_id (str): End-user platform identifier.
 
@@ -661,7 +661,7 @@ class ChatStateService:
         """
 
         key = _build_history_key(
-            tenant_id=tenant_id,
+            user_id=user_id,
             channel=channel,
             customer_id=customer_id,
         )
