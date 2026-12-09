@@ -7,6 +7,7 @@ Purpose and Overview:
 
 Key Components:
     - ``Addon``: Monthly subscription add-ons catalog table.
+    - ``BillingTransaction``: Append-only financial ledger table for subscriptions and add-ons.
     - ``Channel``: Connected messaging platform channels table.
     - ``Conversation``: Customer conversation threads table.
     - ``File``: Uploaded knowledge base documents table.
@@ -25,6 +26,7 @@ Key Components:
 from __future__ import annotations
 
 from src.db.tables.addones import Addon
+from src.db.tables.billing_transactions import BillingTransaction
 from src.db.tables.channels import Channel
 from src.db.tables.conversations import Conversation
 from src.db.tables.files import File
@@ -40,6 +42,7 @@ from src.db.tables.users import User
 
 __all__: list[str] = [
     "Addon",
+    "BillingTransaction",
     "Channel",
     "Conversation",
     "File",
