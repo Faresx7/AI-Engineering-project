@@ -818,6 +818,7 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
 
 @asynccontextmanager
 async def db_session_scope(session_factory: Optional[async_sessionmaker[AsyncSession]] = None,
+                           commit: bool = True,
                           ) -> AsyncGenerator[AsyncSession, None]:
     """Provide a transactional async session scope for workers and operations.
 
@@ -825,10 +826,13 @@ async def db_session_scope(session_factory: Optional[async_sessionmaker[AsyncSes
         session_factory (Optional[async_sessionmaker[AsyncSession]]): Custom
             session factory such as ``get_worker_session_factory()``; defaults
             to the FastAPI pooled singleton factory when omitted.
+        commit (bool): Whether to commit the transaction on clean exit; set to
+            ``False`` for read-only operations.
 
     Returns:
         AsyncGenerator[AsyncSession, None]: Active database session that
-            commits on clean exit and rolls back on any ``BaseException``.
+            commits on clean exit when ``commit`` is ``True`` and rolls back
+            on any ``BaseException``.
 
     Raises:
         TypeError: If ``session_factory`` is provided and is not an
@@ -849,7 +853,9 @@ async def db_session_scope(session_factory: Optional[async_sessionmaker[AsyncSes
     async with factory() as session:
         try:
             yield session
-            await session.commit()
+            
+            if commit:
+                await session.commit()
 
         except BaseException as exc:
             logger.debug("DB_SESSION_ROLLBACK_TRIGGERED | err_type=%s action=rollback",
